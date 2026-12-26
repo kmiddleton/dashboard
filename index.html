@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Dashboard">
+<title>Dashboard</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: #000; color: #eee; overflow: hidden;
+    font-family: -apple-system, Helvetica, sans-serif; -webkit-user-select: none; }
+  main { height: 100%; display: flex; flex-direction: column;
+    justify-content: space-around; align-items: center; padding: 3vmin; }
+  #time { font-size: 24vw; font-weight: 200; line-height: 1; font-variant-numeric: tabular-nums; }
+  #date { font-size: 4vw; color: #aaa; text-align: center; }
+  #now { display: flex; align-items: baseline; justify-content: center; flex-wrap: wrap; }
+  #temp { font-size: 11vw; font-weight: 300; margin-right: 3vw; }
+  #cond { font-size: 4vw; }
+  #detail { font-size: 2.6vw; color: #999; text-align: center; }
+  #days { display: flex; width: 100%; justify-content: space-between; text-align: center; }
+  .day { flex: 1; font-size: 2.8vw; line-height: 1.6; }
+  .day b { display: block; font-weight: 600; }
+  .day span { color: #999; }
+  #status { font-size: 1.8vw; color: #666; }
+  body.night { filter: brightness(0.45); }
+</style>
+</head>
+<body>
+<main>
+  <div>
+    <div id="time">--:--</div>
+    <div id="date"></div>
+  </div>
+  <div>
+    <div id="now"><div id="temp">--&deg;</div><div id="cond">Loading&hellip;</div></div>
+    <div id="detail"></div>
+  </div>
+  <div id="days"></div>
+  <div id="status">Weather data: Open-Meteo.com</div>
+</main>
+<script>
+// Settings (ZIP 65203, Columbia, MO)
+const LAT = 38.92, LON = -92.38;
+const NIGHT_START = 22, NIGHT_END = 7;   // dim between these hours
+
+const URL_ = 'https://api.open-meteo.com/v1/forecast'
+  + `?latitude=${LAT}&longitude=${LON}`
+  + '&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m'
+  + '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max'
+  + '&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=America%2FChicago&forecast_days=5';
+
+// WMO weather codes
+const CODES = {0:'Clear',1:'Mostly clear',2:'Partly cloudy',3:'Overcast',45:'Fog',48:'Freezing fog',
+  51:'Light drizzle',53:'Drizzle',55:'Heavy drizzle',56:'Freezing drizzle',57:'Freezing drizzle',
+  61:'Light rain',63:'Rain',65:'Heavy rain',66:'Freezing rain',67:'Freezing rain',
+  71:'Light snow',73:'Snow',75:'Heavy snow',77:'Snow grains',80:'Light showers',81:'Showers',
+  82:'Heavy showers',85:'Snow showers',86:'Heavy snow showers',95:'Thunderstorm',
+  96:'Storm with hail',99:'Storm with hail'};
+
+const $ = id => document.getElementById(id);
+let lastGood = 0;
+
+function tick() {
+  const d = new Date();
+  const h = d.getHours();
+  $('time').textContent = `${h % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')}`;
+  $('date').textContent = d.toLocaleDateString('en-US', {weekday:'long', month:'long', day:'numeric'});
+  document.body.classList.toggle('night', h >= NIGHT_START || h < NIGHT_END);
+  // Retry every minute if data is more than 15 minutes old
+  if (d.getSeconds() === 0 && Date.now() - lastGood > 15 * 60000) loadWeather();
+}
+
+async function loadWeather() {
+  try {
+    const res = await fetch(URL_, {cache: 'no-store'});
+    if (!res.ok) throw new Error(res.status);
+    const {current: c, daily} = await res.json();
+    $('temp').textContent = `${Math.round(c.temperature_2m)}\u00B0`;
+    $('cond').textContent = CODES[c.weather_code] || '';
+    $('detail').textContent = `Feels like ${Math.round(c.apparent_temperature)}\u00B0  \u00B7  `
+      + `Humidity ${c.relative_humidity_2m}%  \u00B7  Wind ${Math.round(c.wind_speed_10m)} mph`;
+    $('days').innerHTML = daily.time.map((t, i) => {
+      const name = i === 0 ? 'Today'
+        : new Date(`${t}T12:00:00`).toLocaleDateString('en-US', {weekday: 'short'});
+      return `<div class="day"><b>${name}</b>${CODES[daily.weather_code[i]] || ''}<br>`
+        + `${Math.round(daily.temperature_2m_max[i])}\u00B0 / ${Math.round(daily.temperature_2m_min[i])}\u00B0<br>`
+        + `<span>Precip ${daily.precipitation_probability_max[i]}%</span></div>`;
+    }).join('');
+    lastGood = Date.now();
+    $('status').textContent = `Updated ${new Date().toLocaleTimeString('en-US', {hour:'numeric', minute:'2-digit'})} \u00B7 Weather data: Open-Meteo.com`;
+  } catch (e) {
+    $('status').textContent = 'Weather update failed; retrying. Data shown may be old.';
+  }
+}
+
+tick();
+loadWeather();
+setInterval(tick, 1000);
+</script>
+</body>
+</html>
